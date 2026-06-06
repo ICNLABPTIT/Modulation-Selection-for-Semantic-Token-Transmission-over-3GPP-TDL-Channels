@@ -1,0 +1,59 @@
+runtime:
+  seed: 2026
+  device: auto
+  run_dir: runs/tomato_awgn
+  epochs: 40
+  selection_metric: macro_f1
+
+data:
+  root_dir: .
+  train_csv: data/tomato/train.csv
+  val_csv: data/tomato/val.csv
+  test_csv: data/tomato/test.csv
+  image_size: 224
+  batch_size: 32
+  num_workers: 4
+  augment_train: true
+  strict: true
+
+model:
+  type: semcom
+  backbone: resnet18
+  pretrained: false
+  token_dim: 128
+  channel_dim: 32
+  grid_size: 7
+  csi_dim: 4
+  bits_per_token: 4
+  budget_bits: 196
+  decoder_hidden_dim: 256
+  dropout: 0.1
+  gate:
+    enabled: false
+    use_csi: false
+    top_k: 49
+    soft_train: true
+  quantizer:
+    enabled: false
+    clip_value: 2.5
+
+channel:
+  type: awgn
+  snr_min_db: 0.0
+  snr_max_db: 20.0
+  csi_dim: 4
+
+loss:
+  budget_bits: 196
+  lambda_rate: 0.0
+  lambda_sparse: 0.0
+  lambda_rob: 0.0
+
+optimizer:
+  name: adamw
+  lr: 0.0001
+  weight_decay: 0.0001
+  grad_clip_norm: 5.0
+
+eval:
+  snr_points: [-5, 0, 5, 10, 15, 20]

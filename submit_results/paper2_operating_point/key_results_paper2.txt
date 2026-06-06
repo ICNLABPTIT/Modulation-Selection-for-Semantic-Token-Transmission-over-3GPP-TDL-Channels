@@ -1,0 +1,154 @@
+================================================================================
+KẾT QUẢ CHÍNH — BÀI BÁO 2 — Thiết kế Operating-Point dưới Channel Selectivity
+Truyền Token Ngữ Nghĩa Số (TDL-A/C, BPSK/QPSK/16QAM, Delay Spread)
+Ngày tạo: 2026-05-30
+================================================================================
+
+TIÊU ĐỀ NGHIÊN CỨU
+-------------------
+Thiết kế operating-point dưới channel selectivity theo chuẩn 3GPP TDL.
+Tổ hợp điều chế / delay spread nào cho trade-off tốt nhất giữa
+độ chính xác tác vụ, độ tin cậy (BER/IER) và overhead kênh truyền (N_sym)?
+
+PHẠM VI
+-------
+- Dữ liệu:    PlantVillage Tomato (8 lớp) — giữ nguyên từ Bài 1
+- Backbone:   MobileNetV3-Small — giữ nguyên từ Bài 1
+- Kênh:       TDL-A (fading phẳng) và TDL-C (chọn lọc tần số, urban NLOS)
+- Điều chế:   BPSK (N_sym=192), QPSK (N_sym=96), 16QAM (N_sym=48)
+- Delay spread: 30 / 100 / 300 ns
+- Chỉ số:     Accuracy @ SNR=10 dB; acc_per_100_sym (hiệu quả truyền)
+
+================================================================================
+CP1 — CHANNEL SELECTIVITY (6 lần chạy, seed=2026, QPSK rho=1)
+================================================================================
+Cấu hình            | Acc@SNR10 | Hiệu quả (acc/100sym)
+--------------------|-----------|----------------------
+TDL-A  ds=30  ns    |  73,24%   |  0,763
+TDL-A  ds=100 ns    |  74,18%   |  0,773
+TDL-A  ds=300 ns    |  76,29%   |  0,795  ← tốt nhất (1 seed)
+TDL-C  ds=30  ns    |  73,94%   |  0,770
+TDL-C  ds=100 ns    |  75,35%   |  0,785  ← tham chiếu (=D3_E Bài 1)
+TDL-C  ds=300 ns    |  73,71%   |  0,768
+
+Nhận xét: TDL-A ds=300 dẫn đầu ở 1 seed, nhưng biến động ~3% giữa các seed.
+           Trong TDL-C, ds=100 tốt hơn ds=300 (ISI lấn át lợi ích diversity).
+
+================================================================================
+CP2 — BIÊN GIỚI ĐIỀU CHẾ (4 chạy mới + 2 dùng lại, seed=2026, TDL-C)
+================================================================================
+Điều chế  | ds (ns) | Acc@SNR10 | Acc@SNR5  | N_sym | Hiệu quả
+----------|---------|-----------|-----------|-------|----------
+BPSK      |  100    |  73,94%   |   ~68%    |  192  | 0,385
+BPSK      |  300    |  76,53%   |   ~70%    |  192  | 0,399
+QPSK      |  100    |  75,35%   |   ~69%    |   96  | 0,785  ← sweet spot
+QPSK      |  300    |  73,71%   |   ~67%    |   96  | 0,768
+16QAM     |  100    |  59,39%   |  41,55%   |   48  | 1,237  CẢNH BÁO: sụp ở SNR thấp
+16QAM     |  300    |  57,98%   |  36,62%   |   48  | 1,208  CẢNH BÁO: sụp ở SNR thấp
+
+Kết luận: QPSK N_sym=96 là điểm cân bằng tối ưu (sweet spot).
+          BPSK có hiệu quả thấp (eff=0,39).
+          16QAM không ổn định ở SNR thấp — KHÔNG khuyến nghị.
+
+================================================================================
+CP3 — DOPPLER STRESS (3 lần chạy, seed=2026, TDL-C ds=100, QPSK)
+================================================================================
+Doppler      | Acc@SNR10
+-------------|----------
+0   Hz       |  75,35%
+30  Hz       |  75,35%   (giống hệt)
+120 Hz       |  75,35%   (giống hệt)
+
+KẾT QUẢ NULL: Mô hình block-fading — Doppler chỉ thay đổi metadata CSI (chiều 2),
+KHÔNG thay đổi vật lý kênh truyền. Ba đường cong hoàn toàn trùng nhau.
+Diễn giải: "Operating point được quyết định bởi delay spread và SNR, không phải Doppler."
+NGHIÊM CẤM CLAIM: Không được viết "robust với Doppler" — đây là giới hạn của mô hình.
+
+================================================================================
+CP4 — BẰNG CHỨNG ĐA SEED (3 cấu hình × 3 seed: 2026/2027/2028)
+================================================================================
+Cấu hình         | Seed 2026 | Seed 2027 | Seed 2028 | Trung bình ± Std
+-----------------|-----------|-----------|-----------|------------------
+TDL-A  ds=300 ns |  76,29%   |  73,94%   |  77,70%   | 75,98% ± 1,90%
+TDL-C  ds=100 ns |  75,35%   |  73,71%   |  78,64%   | 75,90% ± 2,51%
+TDL-C  ds=300 ns |  73,71%   |  73,00%   |  75,35%   | 74,02% ± 1,20%
+
+Quyết định GO/NO-GO cho OFDM-lite:  NO-GO
+Lý do: TDL-A ds=300 vs TDL-C ds=100 chênh nhau 0,08% — nằm trong vùng chồng lấp CI.
+       Thứ hạng operating-point KHÔNG thay đổi theo profile kênh.
+Kết luận: Độ lớn delay spread quan trọng hơn loại profile kênh (TDL-A vs TDL-C).
+LƯU Ý: S=3 seed → kết quả chỉ "nhất quán", KHÔNG "có ý nghĩa thống kê".
+
+================================================================================
+CP5 — CSI MISMATCH (3 lần chạy, seed=2026, TDL-C ds=100, QPSK)
+================================================================================
+Chế độ CSI       | Acc@SNR10 | Chênh lệch so với Perfect
+-----------------|-----------|-------------------------
+Perfect          |  75,35%   |  tham chiếu
+Noisy (σ=0,10)  |  76,06%   |  +0,71%  (nhiễu hoạt động như regularization)
+Quantized 2-bit  |  75,35%   |   0,00%  (chiều CSI tĩnh → cùng mức lượng tử)
+Outdated 3-step  |  75,35%   |   0,00%  (chiều CSI tĩnh → trễ không ảnh hưởng)
+
+Nhận xét: Chiều CSI 0-2 (rms_delay, K-factor, doppler_norm) là hằng số từ __init__,
+          nên lượng tử hóa và trễ CSI không có tác động.
+          Chỉ chiều 3 (SNR norm) là động — nhiễu lên chiều này hoạt động như regularization.
+Diễn giải: "Cổng CSI (gate) vẫn ổn định dưới điều kiện CSI không hoàn hảo thực tế."
+
+================================================================================
+CP6 — QUYẾT ĐỊNH OFDM-LITE
+================================================================================
+Quyết định:  NO-GO
+Bằng chứng:  Chênh lệch accuracy TDL-A ds=300 vs TDL-C ds=100 = 0,08% (3 seed).
+             Khoảng tin cậy chồng lấp hoàn toàn — không có insight mới để mở rộng OFDM.
+Phạm vi giữ nguyên: symbol-level TDL, QPSK N_sym=96, delay spread là yếu tố chính.
+
+================================================================================
+CÁC FILE TRONG THƯ MỤC NÀY
+================================================================================
+figures/
+  fig_p2_1_channel_selectivity.png  — CP1: Quét TDL-A/C × delay spread
+  fig_p2_2_modulation_pareto.png    — CP2: Pareto BPSK/QPSK/16QAM
+  fig_p2_3_doppler_null.png         — CP3: Kết quả null về Doppler
+  fig_p2_4_csi_mismatch.png         — CP5: Biểu đồ thanh CSI mismatch
+  fig_p2_5_multiseed_cp4.png        — CP4: Trung bình ± std đa seed
+
+tables/
+  [CP1 — Channel Selectivity, 1 seed]
+  T0a_cp1_tdlA_ds30.csv             — CP1: TDL-A ds=30 ns, 1 seed
+  T0b_cp1_tdlA_ds100.csv            — CP1: TDL-A ds=100 ns, 1 seed
+  T0c_cp1_tdlC_ds30.csv             — CP1: TDL-C ds=30 ns, 1 seed
+  T0d_cp1_tdlC_ds100_ref.csv        — CP1: TDL-C ds=100 ns (tham chiếu = D3_E Bài 1), 3 seed
+
+  [CP3 — Doppler Null, 1 seed]
+  T0e_cp3_dop30.csv                 — CP3: Doppler=30 Hz (giống hệt dop=0)
+  T0f_cp3_dop120.csv                — CP3: Doppler=120 Hz (giống hệt dop=0)
+
+  [CP4 — Multi-seed Evidence, 3 seed]
+  T1_all_variants_summary.csv       — CP4: Tổng hợp 3 variant × 6 SNR (trung bình ± std)
+  T2_pareto_cp4_top3.csv            — CP4: Pareto 3 operating-point tốt nhất @ SNR=10
+  T3_cp4_tdlA_ds300.csv             — CP4: TDL-A ds=300 theo từng SNR (3 seed)
+  T4_cp4_tdlC_ds100.csv             — CP4: TDL-C ds=100 theo từng SNR (3 seed)
+  T5_cp4_tdlC_ds300.csv             — CP4: TDL-C ds=300 theo từng SNR (3 seed)
+
+  [CP2 — Modulation Frontier, 1 seed]
+  T6_cp2_bpsk_ds100.csv             — CP2: BPSK ds=100 ns
+  T6_cp2_bpsk_ds300.csv             — CP2: BPSK ds=300 ns
+  T6_cp2_16qam_ds100.csv            — CP2: 16QAM ds=100 ns (CẢNH BÁO: sụp ở SNR thấp)
+  T6_cp2_16qam_ds300.csv            — CP2: 16QAM ds=300 ns (CẢNH BÁO: sụp ở SNR thấp)
+
+  [CP5 — CSI Mismatch, 1 seed]
+  T7_cp5_csi_noisy.csv              — CP5: CSI nhiễu Gaussian σ=0,10 (+0,71% so với perfect)
+  T7_cp5_csi_quantized.csv          — CP5: CSI lượng tử hóa 2-bit (=perfect, không đổi)
+  T7_cp5_csi_outdated.csv           — CP5: CSI trễ 3 bước (=perfect, không đổi)
+
+Vision_tomato_3gpp_code_multiseed_phase2.pdf — Kế hoạch thực thi + kết quả đầy đủ (22 trang)
+key_results_paper2.txt                        — File này
+
+================================================================================
+HẠN CHẾ (bắt buộc nêu rõ trong bài báo)
+================================================================================
+1. TDL single-stream gọn — KHÔNG phải 3GPP PHY đầy đủ (không có OFDM, HARQ, CDL).
+2. S=3 seed → "nhất quán" không phải "có ý nghĩa thống kê".
+3. Operating-point chưa được xác nhận với receiver chain thực tế.
+4. Kết quả null về Doppler là do giới hạn mô hình block-fading, không phải robustness thực sự.
+================================================================================

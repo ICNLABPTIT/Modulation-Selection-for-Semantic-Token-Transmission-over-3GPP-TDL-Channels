@@ -1,0 +1,68 @@
+# D5 Codebook: M=128
+# b = ceil(log2 128) = 7 bits/token
+# source_bits = top_k * b = 24 * 7 = 168
+# coded_bits = 168 (rho=1), channel_symbols = 168/2 = 84 (QPSK)
+
+runtime:
+  seed: 2026
+  device: auto
+  run_dir: runs/digital_rel19_multiseed/D5_M128
+  epochs: 80
+  selection_metric: macro_f1
+
+data:
+  root_dir: .
+  train_csv: data/tomato/train.csv
+  val_csv: data/tomato/val.csv
+  test_csv: data/tomato/test.csv
+  image_size: 224
+  batch_size: 32
+  num_workers: 4
+  augment_train: true
+  strict: true
+
+model:
+  type: digital_semcom
+  backbone: mobilenet_v3_small
+  pretrained: true
+  token_dim: 128
+  channel_dim: 32
+  grid_size: 7
+  csi_dim: 4
+  decoder_hidden_dim: 256
+  dropout: 0.1
+  gate:
+    enabled: true
+    use_csi: false          # AWGN: no CSI
+    top_k: 24
+    hidden_dim: 128
+    soft_train: true
+  vq:
+    num_codes: 128          # ABLATION: M=128, b=7 bits/token
+    commitment_loss_weight: 0.25
+
+digital:
+  modulation: qpsk
+  repetition: 1
+  train_receiver: soft
+
+channel:
+  type: awgn
+  snr_min_db: -5.0
+  snr_max_db: 20.0
+
+loss:
+  budget_bits: 168          # = top_k * b = 24 * 7
+  lambda_rate: 0.1
+  lambda_sparse: 0.0
+  lambda_commit: 0.25
+
+optimizer:
+  name: adamw
+  lr: 0.0001
+  weight_decay: 0.0001
+  grad_clip_norm: 5.0
+
+eval:
+  snr_points: [-5, 0, 5, 10, 15, 20]
+  log_code_histogram: true

@@ -1,0 +1,76 @@
+# Digital SemCom — TR 38.901 Rel-19 TDL-C baseline (Stage D2 and sanity D0)
+# Config locked per Section VII of tutorial huong_dan_2_digital_semcom_rel19.pdf.
+# DO NOT modify after training has started (Section VII CHECK).
+# budget_bits = top_k * ceil(log2 num_codes) = 24 * 8 = 192
+
+runtime:
+  seed: 2026
+  device: auto
+  run_dir: runs/digital_rel19/D2_tdl_relC
+  epochs: 40
+  selection_metric: macro_f1
+
+data:
+  root_dir: .
+  train_csv: data/tomato/train.csv
+  val_csv: data/tomato/val.csv
+  test_csv: data/tomato/test.csv
+  image_size: 224
+  batch_size: 32
+  num_workers: 4
+  augment_train: true
+  strict: true
+
+model:
+  type: digital_semcom
+  backbone: mobilenet_v3_small
+  pretrained: true
+  token_dim: 128
+  channel_dim: 32
+  grid_size: 7
+  csi_dim: 4
+  decoder_hidden_dim: 256
+  dropout: 0.1
+  gate:
+    enabled: true
+    use_csi: true           # CSI gate enabled for TDL
+    top_k: 24
+    hidden_dim: 128
+    soft_train: true
+  vq:
+    num_codes: 256          # b = ceil(log2 256) = 8 bits/token
+    commitment_loss_weight: 0.25
+
+digital:
+  modulation: qpsk          # m = 2 bits/symbol — Section VII default
+  repetition: 1             # rho = 1 (no repetition — Section VII default)
+  train_receiver: soft      # surrogate gradient; eval uses hard
+  # If num_codes or top_k changes, update loss.budget_bits accordingly (Section VII)
+
+channel:
+  type: tr38901_rel19_tdl
+  profile: TDL-C            # Section VII default
+  carrier_frequency_ghz: 3.5
+  delay_spread_ns: 100.0
+  sample_period_ns: 25.0
+  doppler_hz: 0.0
+  csi_dim: 4
+  normalize_power: true
+  equalize: true             # MMSE freq-domain equalization — eliminates ISI floor
+
+loss:
+  budget_bits: 192          # = 24 * ceil(log2 256) = 24 * 8
+  lambda_rate: 0.1
+  lambda_sparse: 0.0
+  lambda_commit: 0.25
+
+optimizer:
+  name: adamw
+  lr: 0.0001
+  weight_decay: 0.0001
+  grad_clip_norm: 5.0
+
+eval:
+  snr_points: [-5, 0, 5, 10, 15, 20]
+  log_code_histogram: true   # required: codebook collapse check (Section XVII risk #2)
+  log_token_retention_map: true

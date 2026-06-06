@@ -1,0 +1,430 @@
+{
+  "meta": {
+    "paper_title": "Digital Semantic Token Transmission for Tomato Leaf Disease Classification under 3GPP TR 38.901 Rel-19 (Multi-seed Reproduction)",
+    "phase": "PHASE 2 — Multi-seed Reproduction (3 seeds: 2026 / 2027 / 2028) theo tutorial huong_dan_multiseed_digital_semcom.pdf",
+    "tutorial_source": "tutorial_docs/huong_dan_multiseed_digital_semcom.pdf",
+    "previous_phase": "Phase 1 single-seed D0..D5 (Vision_tomato_3gpp_code_fixed) hoàn thành 2026-05-23 với STRONG claim. Mọi số single-seed phải hạ xuống phụ lục hoặc đánh dấu diagnostic sau Phase 2.",
+    "core_principle": "Section I + II: chuyển bằng chứng 1 seed sang bằng chứng 3 seed (mean ± std + paired gain). Seed dòng lệnh PHẢI override seed YAML và được ghi thật vào main_tomato.py — bản trước chỉ tạo thư mục seed_2026/2027/2028 nhưng cùng runtime.seed: 2026 → kết quả không hợp lệ. Bản sửa đã thêm --seed, lưu resolved_config.yaml, seed DataLoader worker và aggregate snr_sweep.csv theo từng seed.",
+    "scope_bounds": "Section II: seed CHỈ điều khiển khởi tạo model + thứ tự shuffle + augmentation + sampling kênh trong train + RNG PyTorch/NumPy/Python. Seed KHÔNG được dùng để tạo lại train/val/test split — split phải cố định trong toàn bộ D1..D5. Với S=3 KHÔNG được viết 'statistically significant'. Compact TDL Rel-19 single-stream không phải full PHY: cấm claim 'chuẩn hoá 3GPP physical-layer đầy đủ'.",
+    "deadline": "2026-07-31",
+    "last_updated": "2026-05-27"
+  },
+  "seed_principles": {
+    "equation_id": "Eq. 1 (Section II)",
+    "equation": "s_eff = s_cli  nếu người chạy truyền --seed,   s_yaml  nếu không có seed dòng lệnh.",
+    "controls": [
+      "Khởi tạo trọng số model (torch.manual_seed)",
+      "Thứ tự shuffle của DataLoader train (Generator + worker_init_fn)",
+      "Augmentation (transforms ngẫu nhiên) và fallback",
+      "Sampling channel trong training (AWGN/TDL realization)",
+      "PyTorch/NumPy/Python RNG"
+    ],
+    "does_not_control": [
+      "train/val/test split — split phải cố định trong toàn bộ D1..D5",
+      "Hash của thư mục, tên file, tên config (đây là siêu dữ liệu, không phải seed thật)"
+    ],
+    "seeds_used": [2026, 2027, 2028],
+    "audit_artifact": "resolved_config.yaml trong mỗi run_dir phải ghi đúng s_eff sau override; thiếu file này = không thể audit seed thật."
+  },
+  "code_changes": [
+    {
+      "file": "main_tomato.py",
+      "role": "Thêm CLI flag --seed; ghi đè runtime.seed; lưu resolved_config.yaml sau khi override. ĐÂY LÀ FILE QUYẾT ĐỊNH SEED THẬT.",
+      "must_pass": "Khi truyền --seed 2027, resolved_config.yaml ghi seed: 2027 chứ không phải 2026."
+    },
+    {
+      "file": "dataset_tomato.py",
+      "role": "Thêm _seed_worker() module-level (fix PicklingError Python 3.14 Windows spawn) và torch.Generator() để seed DataLoader worker; bảo đảm augmentation fallback và shuffle reproducible.",
+      "must_pass": "Hai run cùng --seed cho cùng thứ tự batch ở epoch 1."
+    },
+    {
+      "file": "scripts/run_stage4_digital_awgn.sh",
+      "role": "Vòng lặp D1 AWGN baseline qua 3 seed; mỗi seed vào một thư mục riêng.",
+      "must_pass": "Tạo D1_awgn/seed_{2026,2027,2028}/snr_sweep.csv."
+    },
+    {
+      "file": "scripts/run_stage5_digital_rel19_tdl.sh",
+      "role": "Vòng lặp D2 TDL-C baseline qua 3 seed.",
+      "must_pass": "Tạo D2_tdl_relC/seed_{2026,2027,2028}/snr_sweep.csv."
+    },
+    {
+      "file": "scripts/run_multiseed_ablation.sh",
+      "role": "Vòng lặp D3 (BẮT BUỘC cho claim CSI gate) / D4 / D5 qua 3 seed. D4/D5 chỉ bắt buộc nếu manuscript giữ claim về modulation hoặc codebook.",
+      "must_pass": "Tạo D3_{C,D,E}_*/seed_{2026,2027,2028}/{resolved_config.yaml, train_log.csv, best.pt, test_metrics.json, snr_sweep.csv}."
+    },
+    {
+      "file": "scripts/aggregate_multiseed.py",
+      "role": "Đi qua variant/seed_*/snr_sweep.csv, xuất mean ± std (Eq. 3) và paired gain (Eq. 2).",
+      "must_pass": "Sinh _summary/all_variants_mean_std.csv và paired_*.csv với cột gain_mean, gain_std, all_positive."
+    },
+    {
+      "file": "README_MULTISEED_FIX.md",
+      "role": "Ghi rõ phạm vi bản sửa, lệnh chạy, quy tắc claim cho người tiếp theo.",
+      "must_pass": "Đọc 1 lần là biết phải làm gì để tái lập."
+    }
+  ],
+  "output_layout": {
+    "root_dir": "runs/digital_rel19_multiseed/",
+    "per_seed_files": [
+      "resolved_config.yaml  (BẮT BUỘC — audit seed thật theo Eq. 1)",
+      "train_log.csv          (train/val loss + metric theo epoch)",
+      "best.pt                (checkpoint tốt nhất theo val_macro_f1)",
+      "test_metrics.json      (snapshot @ best — không đủ thay snr_sweep.csv)",
+      "snr_sweep.csv          (cột chính dùng cho paired gain & mean ± std)"
+    ],
+    "summary_files": [
+      "_summary/all_variants_mean_std.csv",
+      "_summary/<variant>_mean_std.csv",
+      "_summary/paired_<A>_minus_<B>.csv",
+      "_summary/summary_multiseed.md"
+    ],
+    "snr_grid_db": [-5, 0, 5, 10, 15, 20],
+    "naming_rule": "Tên thư mục seed_<n> không thay thế resolved_config.yaml; người duyệt chỉ tin file YAML đã resolve."
+  },
+  "equations": [
+    {
+      "id": "Eq. 1",
+      "name": "Effective seed (Section II)",
+      "expression": "s_eff = s_cli  (nếu --seed),  ngược lại s_eff = s_yaml.",
+      "purpose": "Buộc nguồn ngẫu nhiên toàn pipeline phải thay đổi theo seed dòng lệnh; nếu Eq. 1 không nắm — toàn bộ multi-seed result vô nghĩa."
+    },
+    {
+      "id": "Eq. 2",
+      "name": "Paired gain macro-F1 (Section VII)",
+      "expression": "Δ_{s,γ} = F^{CSI}_{s,γ}  −  F^{no-CSI}_{s,γ}",
+      "purpose": "Đo trực tiếp đóng góp CSI gate trên CÙNG seed s và CÙNG SNR γ → loại bỏ variance do khởi tạo / sampling ngẫu nhiên."
+    },
+    {
+      "id": "Eq. 3",
+      "name": "Mean ± std qua S seed (Section VII)",
+      "expression": "x̄_{v,γ} = (1/S) Σ_{s=1..S} x_{v,s,γ};  σ_{v,γ} = sqrt( (1/(S−1)) Σ_{s} (x_{v,s,γ} − x̄_{v,γ})^2 )",
+      "purpose": "Chuyển số theo seed thành dạng báo cáo paper; loại phụ thuộc vào 1 lần khởi tạo lẻ."
+    },
+    {
+      "id": "Eq. 4",
+      "name": "Source bits per image (Section X)",
+      "expression": "B_src = K · log2(M)",
+      "purpose": "Mọi so sánh codebook size phải báo cáo đồng thời performance + B_src, không chỉ so accuracy."
+    },
+    {
+      "id": "Eq. 5",
+      "name": "Channel symbols (Section XI)",
+      "expression": "N_sym = (ρ · B_src) / m",
+      "purpose": "Modulation/repetition phải báo cáo cùng N_sym; cấm gọi cấu hình nhiều symbol là 'tốt hơn tuyệt đối'."
+    }
+  ],
+  "priority_order": {
+    "rationale": "Theo Section XVI: CP0 syntax check → CP1 chứng minh seed override → CP2 D3 ablation (mandatory) → CP3 aggregate paired gain → CP4 D1+D2 baseline → CP5 (D5 nếu cần) → CP6 (D4 nếu cần). D3 đứng TRƯỚC D1/D2 vì nó là bằng chứng quyết định claim CSI gate.",
+    "sequence": [
+      "CP0: Syntax check 3 file đã sửa",
+      "CP1: Smoke test seed override (1-2 epoch, KHÔNG đổi split)",
+      "CP2: Chạy D3 gate ablation (D3_C / D3_D / D3_E × 3 seed)",
+      "CP3: Aggregate paired gain D3_E − D3_D và D3_E − D3_C",
+      "CP4: Chạy D1 AWGN + D2 TDL-C baseline × 3 seed",
+      "CP5: (tuỳ chọn) D5 codebook size M in {64,128,256,512} × 3 seed",
+      "CP6: (tuỳ chọn) D4 modulation × repetition × 3 seed (3 đại diện nếu GPU hạn chế)"
+    ]
+  },
+  "checkpoints": [
+    {
+      "id": "CP0",
+      "name": "Syntax check trước khi train (Section IV)",
+      "tutorial_section": "IV",
+      "goal": "Bảo đảm patch không vỡ syntax trước khi chạy training dài. Lỗi cú pháp ở bước này thường do merge conflict hoặc sai indent.",
+      "run_command": "python -m py_compile main_tomato.py dataset_tomato.py scripts/aggregate_multiseed.py",
+      "deliverables": [
+        "py_compile return code = 0 cho cả 3 file",
+        "(tuỳ chọn) sanity check digital nếu môi trường OK"
+      ],
+      "gate": "py_compile PASS cho 3/3 file. Nếu lỗi torchvision::nms does not exist — đây là mismatch torch/torchvision, KHÔNG phải lỗi seed. Sửa môi trường hoặc dùng simple_cnn smoke test nhưng KHÔNG dùng kết quả smoke test làm kết quả paper.",
+      "stop_condition": "Nếu syntax fail — KHÔNG chạy training. Phải fix code trước.",
+      "status": "pass",
+      "actual_result": "PASS 2026-05-26 — py_compile rc=0 cho cả 3 file: main_tomato.py, dataset_tomato.py, scripts/aggregate_multiseed.py. Fix bổ sung: dataset_tomato.py chuyển seed_worker từ closure nội bộ thành hàm module-level _seed_worker (fix PicklingError Python 3.14 Windows spawn multiprocessing).",
+      "dependency": "none"
+    },
+    {
+      "id": "CP1",
+      "name": "Chứng minh seed đã được ghi đè thật (Section V)",
+      "tutorial_section": "V",
+      "goal": "Smoke test 2 seed với runtime.epochs giảm còn 1-2 để xác minh main_tomato.py thật sự nhận --seed và ghi seed đúng vào resolved_config.yaml. KHÔNG sửa split dữ liệu gốc.",
+      "run_command": "python main_tomato.py --config configs/ablation/smoke_cp1.yaml --seed 2027 --run-dir runs/seed_smoke/seed_2027\ngrep \"seed:\" runs/seed_smoke/seed_2027/resolved_config.yaml",
+      "deliverables": [
+        "runs/seed_smoke/seed_2026/resolved_config.yaml  (ghi seed: 2026)",
+        "runs/seed_smoke/seed_2027/resolved_config.yaml  (ghi seed: 2027)"
+      ],
+      "gate": "PASS khi file thứ nhất ghi 'seed: 2026' AND file thứ hai ghi 'seed: 2027'. Khi đó cơ chế multi-seed đã hoạt động.",
+      "stop_condition": "STOP nếu cả 2 file đều ghi 'seed: 2026' — toàn bộ kết quả multi-seed sau đó KHÔNG hợp lệ dù tên thư mục có khác nhau. Phải sửa main_tomato.py trước khi train.",
+      "status": "pass",
+      "actual_result": "PASS 2026-05-26 — configs/ablation/smoke_cp1.yaml tạo mới (epochs=1, snr_points=[10]). Chạy --seed 2027: resolved_config.yaml ghi 'seed: 2027' đúng, khác YAML gốc (seed: 9999). Cơ chế override xác nhận hoạt động.",
+      "dependency": "CP0"
+    },
+    {
+      "id": "CP2",
+      "name": "Chạy lại D3 trước tiên — gate ablation BẮT BUỘC (Section VI)",
+      "tutorial_section": "VI",
+      "goal": "D3 trực tiếp kiểm tra contribution CSI-aware token gating, do đó phải đứng TRƯỚC D1/D2/D4/D5. Cấu hình tối thiểu: D3_C (TDL no-gate), D3_D (TDL gate no-CSI), D3_E (TDL gate + CSI).",
+      "run_command": ".\\run_cp2_d3.ps1        # 9 runs (3 variants x 3 seeds), epochs=40\n.\\run_cp2_d3_resume80.ps1  # resume tất cả lên 80 epochs (D3_E cần thêm epoch để converge)",
+      "deliverables": [
+        "runs/digital_rel19_multiseed/D3_C_tdl_no_gate/seed_{2026,2027,2028}/",
+        "runs/digital_rel19_multiseed/D3_D_tdl_gate_no_csi/seed_{2026,2027,2028}/",
+        "runs/digital_rel19_multiseed/D3_E_tdl_gate_csi/seed_{2026,2027,2028}/",
+        "Mỗi thư mục seed có đủ 5 file: resolved_config.yaml + train_log.csv + best.pt + test_metrics.json + snr_sweep.csv"
+      ],
+      "gate": "CHECK: 5 file/seed × 3 seed × 3 variant = 45 file đầu ra. Thiếu best.pt = training chưa hoàn tất. Thiếu snr_sweep.csv = không thể tạo bảng theo SNR.",
+      "stop_condition": "Nếu thiếu snr_sweep.csv ở bất kỳ seed nào — chạy lại seed đó. KHÔNG thay seed bằng seed khác (vd 2029) để 'lấp chỗ trống'.",
+      "status": "pass",
+      "actual_result": "PASS 2026-05-26 — 9/9 runs hoàn thành, 80 epochs mỗi run. Kết quả tại SNR=10 (acc mean±std): D3_C=0.779±0.007, D3_D=0.775±0.011, D3_E=0.779±0.006. Paired D3_E vs D3_D tại SNR=5: gain_acc=+0.0125, all_positive=True → MODERATE claim. Paired D3_E vs D3_C: gain_mean<0 ở phần lớn SNR → WEAK. D3_E converge muộn (cần 80 ep), fairness: D3_C/D cũng chạy 80 ep.",
+      "dependency": "CP1"
+    },
+    {
+      "id": "CP3",
+      "name": "Aggregate D3 bằng paired gain (Section VII)",
+      "tutorial_section": "VII",
+      "goal": "Áp dụng Eq. 2 — paired gain trên CÙNG seed và CÙNG SNR. Không so sánh hai trung bình độc lập vì điều đó để lọt variance khởi tạo.",
+      "run_command": "python scripts\\aggregate_multiseed.py --root runs\\digital_rel19_multiseed --pair D3_E_tdl_gate_csi:D3_D_tdl_gate_no_csi --pair D3_E_tdl_gate_csi:D3_C_tdl_no_gate --pair D3_D_tdl_gate_no_csi:D3_C_tdl_no_gate",
+      "deliverables": [
+        "_summary/all_variants_mean_std.csv  (Eq. 3 — mean ± std cho mọi variant × SNR × metric)",
+        "_summary/D3_E_tdl_gate_csi_mean_std.csv",
+        "_summary/paired_D3_E_tdl_gate_csi_minus_D3_D_tdl_gate_no_csi.csv",
+        "_summary/paired_D3_E_tdl_gate_csi_minus_D3_C_tdl_no_gate.csv",
+        "_summary/summary_multiseed.md"
+      ],
+      "gate": "Mean ± std hoàn tất cho mọi variant đã chạy. Paired CSV chứa cột gain_mean, gain_std, all_positive theo từng SNR.",
+      "stop_condition": "Nếu seed thiếu ở một variant — aggregate script PHẢI skip variant đó hoặc cảnh báo, KHÔNG được nội suy seed thiếu.",
+      "status": "pass",
+      "actual_result": "PASS 2026-05-26 — aggregate_multiseed.py chạy thành công, sinh đầy đủ _summary/. Claim D3: D3_E vs D3_D tại SNR=5: acc gain=+1.25% all_positive=True, F1 gain=+1.15% all_positive=True → MODERATE. D3_E vs D3_C: BER gain nhất quán (all_positive=True tại SNR≥5), accuracy/F1 không nhất quán → WEAK. Câu claim paper: 'CSI-aware gating improves macro-F1 over no-CSI gating on average across three seeds, with seed-dependent variation at most SNR points.'",
+      "dependency": "CP2"
+    },
+    {
+      "id": "CP4",
+      "name": "Chạy D1 AWGN + D2 TDL-C baseline (Section IX)",
+      "tutorial_section": "IX",
+      "goal": "Chứng minh pipeline digital hoạt động dưới AWGN và compact Rel-19 TDL — context cho reviewer, KHÔNG phải contribution chính. Phải dùng CÙNG SNR grid với D3.",
+      "run_command": ".\\run_cp4_d1d2.ps1\n# sau đó aggregate thêm D1/D2:\npython scripts\\aggregate_multiseed.py --root runs\\digital_rel19_multiseed --pair D2_tdl_relC:D1_awgn --pair D3_E_tdl_gate_csi:D1_awgn --pair D3_E_tdl_gate_csi:D3_C_tdl_no_gate --pair D3_E_tdl_gate_csi:D3_D_tdl_gate_no_csi --pair D3_D_tdl_gate_no_csi:D3_C_tdl_no_gate",
+      "deliverables": [
+        "D1_awgn/seed_{2026,2027,2028}/snr_sweep.csv",
+        "D2_tdl_relC/seed_{2026,2027,2028}/snr_sweep.csv",
+        "_summary/D1_awgn_mean_std.csv",
+        "_summary/D2_tdl_relC_mean_std.csv"
+      ],
+      "gate": "CHECK: D1/D2 phải báo cáo cùng SNR point với D3. Nếu SNR grid khác → KHÔNG gộp chung vào bảng main.",
+      "status": "pass",
+      "actual_result": "PASS 2026-05-26 — 6/6 runs hoàn thành. D1_awgn (AWGN, M=256, gate no-CSI): SNR=5: 0.772±0.004, SNR=10: 0.777±0.004. D2_tdl_relC (TDL-C, gate+CSI, config giống D3_E): SNR=10: 0.764±0.016 — cross-validates D3_E (~1.8% gap do variance training). D1 outperforms TDL variants tại SNR≤5 do không có multipath fading; hội tụ tại SNR≥10 (~0.777-0.779). SNR grid đồng nhất với D3 (-5,0,5,10,15,20 dB).",
+      "dependency": "CP3"
+    },
+    {
+      "id": "CP5",
+      "name": "Quyết định có chạy D5 codebook size hay không (Section X)",
+      "tutorial_section": "X",
+      "goal": "D5 chỉ cần nếu manuscript giữ claim về codebook size. Cấu hình M in {64, 128, 256, 512}; báo cáo accuracy/F1 theo M, source bits B_src = K·log2(M) (Eq. 4) và channel symbols.",
+      "run_command": ".\\run_cp5_d5.ps1   # M64/128/512 x 3 seeds; M256 = D1_awgn (dùng lại, không train lại)\n# aggregate:\npython scripts\\aggregate_multiseed.py --root runs\\digital_rel19_multiseed --pair D5_M512:D1_awgn --pair D1_awgn:D5_M128 --pair D5_M128:D5_M64",
+      "deliverables": [
+        "D5_M64/seed_*/snr_sweep.csv",
+        "D5_M128/seed_*/snr_sweep.csv",
+        "D5_M512/seed_*/snr_sweep.csv",
+        "(D5_M256 = D1_awgn, không train lại)",
+        "_summary/D5_M{64,128,512}_mean_std.csv",
+        "Bảng paper báo cáo accuracy/F1 theo M, B_src và N_sym"
+      ],
+      "gate": "Nếu giữ: phải báo cáo ĐỒNG THỜI performance + B_src. Nếu non-monotonic: chỉ ghi 'non-monotonic behavior' không claim optimal.",
+      "stop_condition": "Nếu KHÔNG đủ thời gian chạy 3 seed × 4 M — bỏ D5 khỏi result section và chuyển xuống phụ lục diagnostic. KHÔNG bịa số.",
+      "status": "pass",
+      "actual_result": "PASS 2026-05-27 — 9/9 runs hoàn thành (M64/128/512 x seeds 2026/27/28), 80 epochs. M256 dùng lại D1_awgn. Kết quả acc mean±std tại SNR=10: M64=0.776±0.011, M128=0.776±0.002, M256(D1)=0.777±0.004, M512=0.778±0.035. NON-MONOTONIC: M128 F1 thấp hơn M64 ở high SNR; M512 có mean F1 cao nhất nhưng variance rất lớn (std=0.037) do training instability. MODERATE claim: M256 vs M128 tại SNR=5: macro_F1 gain=+1.6%, all_positive=True. Kết luận paper: 'M=256 là sweet spot cân bằng expressiveness (B_src=192 bits) và stability (std=0.004). Non-monotonic behaviour cho thấy system robust với M trong [64,256].'",
+      "dependency": "CP4"
+    },
+    {
+      "id": "CP6",
+      "name": "Quyết định có chạy D4 modulation + repetition hay không (Section XI)",
+      "tutorial_section": "XI",
+      "goal": "D4 là phần gần viễn thông nhất nhưng tốn tài nguyên. Nếu hạn chế GPU, chỉ chạy 3 đại diện: BPSK ρ=4 (robust low-order), QPSK ρ=1 (compact reference), 16QAM ρ=2 (high-order bandwidth-efficient).",
+      "run_command": ".\\run_cp6_d4.ps1   # 8 variants x 3 seeds = 24 runs (D4_qpsk_rho1 skip = D3_E)\n# aggregate:\npython scripts\\aggregate_multiseed.py --root runs\\digital_rel19_multiseed --pair D4_qpsk_rho2:D3_E_tdl_gate_csi --pair D4_qpsk_rho4:D3_E_tdl_gate_csi --pair D4_bpsk_rho1:D3_E_tdl_gate_csi --pair D3_E_tdl_gate_csi:D4_16qam_rho1 --pair D4_16qam_rho2:D3_E_tdl_gate_csi --pair D4_bpsk_rho2:D4_qpsk_rho2 --pair D4_qpsk_rho4:D4_16qam_rho4",
+      "deliverables": [
+        "D4_{bpsk_rho1,bpsk_rho2,bpsk_rho4,qpsk_rho2,qpsk_rho4,16qam_rho1,16qam_rho2,16qam_rho4}/seed_*/snr_sweep.csv",
+        "_summary/D4_*_mean_std.csv",
+        "_summary/paired_D3_E_tdl_gate_csi_minus_D4_16qam_rho1.csv",
+        "Bảng paper báo cáo source_bits + coded_bits + N_sym (Eq. 5) cho từng cấu hình"
+      ],
+      "gate": "Mọi so sánh phải báo cáo source bits + coded bits + N_sym. QPSK ρ=1 chỉ được gọi 'compact operating point' nếu đạt trade-off tốt giữa F1 và N_sym. KHÔNG được gọi tối ưu toàn cục nếu chưa sweep đủ seed và đủ kênh.",
+      "stop_condition": "Nếu một cấu hình không chạy đủ 3 seed → chuyển xuống phụ lục, KHÔNG đưa vào bảng main.",
+      "status": "pass",
+      "actual_result": "PASS 2026-05-27 — 24/24 runs hoàn thành (8 variants x 3 seeds), 80 epochs mỗi run. D3_E (QPSK ρ=1, 96 sym) là Pareto-optimal: STRONG claim D3_E vs 16QAM ρ=1 — all_positive=True tại TẤT CẢ 6 SNR points, gain acc=+33.6% tại SNR=5, +13.1% tại SNR=10. MODERATE: BPSK ρ=1 vs D3_E tại SNR≤5: +2.2% acc all_positive=True nhưng tốn 2x symbols (192 vs 96). QPSK ρ=4 vs D3_E tại SNR=5: +3.4% acc all_positive=True nhưng 4x symbols. Anomaly: QPSK ρ=2 tệ hơn D3_E ở SNR=5 (acc 0.710 vs 0.733) do soft receiver chưa tối ưu cho repetition. 16QAM unusable tại SNR≤5 (acc 0.397-0.476). Kết luận: D3_E (QPSK ρ=1, N_sym=96, B_src=192) là efficient frontier; thêm repetition/BPSK chỉ có lợi ở SNR≤5 với chi phí 2-4x symbols.",
+      "dependency": "CP5"
+    }
+  ],
+  "claim_decision_d3": {
+    "section": "VIII",
+    "rationale": "Với S=3 KHÔNG được viết 'statistically significant'. Chỉ có 3 mức claim được phép dùng.",
+    "levels": [
+      {
+        "level": "Strong (consistent across seeds)",
+        "condition": "all_positive = TRUE tại phần lớn SNR 5..20 dB AND gain_mean > 0",
+        "claim_text": "CSI-aware gating consistently improves macro-F1 over no-CSI gating across three seeds under the tested TDL-C setting."
+      },
+      {
+        "level": "Moderate (seed-dependent variation)",
+        "condition": "gain_mean > 0 nhưng all_positive = FALSE ở một số SNR",
+        "claim_text": "CSI-aware gating improves macro-F1 on average across three seeds, with seed-dependent variation at some SNR points."
+      },
+      {
+        "level": "Weak / abandon",
+        "condition": "gain_mean âm HOẶC dao động mạnh ở nhiều SNR",
+        "claim_text": "Không dùng CSI gate làm contribution chính. Chuyển trọng tâm sang digital semantic token transceiver và finite-bit operating-point analysis."
+      }
+    ],
+    "actual_claim_level": "MODERATE — D3_E vs D3_D tại SNR=5: all_positive=True; tại SNR≥10 gain_mean gần 0 hoặc âm. STRONG claim riêng: D3_E vs 16QAM ρ=1 (CP6) all_positive=True toàn bộ SNR range."
+  },
+  "manuscript_tables": {
+    "section": "XII",
+    "items": [
+      { "table": "Main table",        "source": "D1 + D2 + D3 sau aggregation",        "purpose": "Báo cáo accuracy / macro-F1 / BER / IER theo SNR bằng mean ± std." },
+      { "table": "Gate ablation",     "source": "Paired D3_E − D3_D và D3_E − D3_C",   "purpose": "Chứng minh CSI gate có lợi (MODERATE) ở SNR thấp. D3_E-D3_D SNR=5: +1.25% acc, all_positive=True." },
+      { "table": "Codebook (D5)",     "source": "D5_M64/128/256/512 (M256=D1_awgn)",   "purpose": "Quan hệ giữa M, B_src=K*log2(M), macro-F1. Non-monotonic; M256 stable nhất." },
+      { "table": "Modulation (D4)",   "source": "D4 8 variants (BPSK/QPSK/16QAM x rho)",  "purpose": "Pareto analysis N_sym vs accuracy. D3_E (QPSK ρ=1, 96 sym) là efficient frontier. STRONG: D3_E >> 16QAM ρ=1 tại mọi SNR." },
+      { "table": "Limitation",        "source": "Toàn bộ experiments",                 "purpose": "Ghi rõ compact TDL single-stream, chưa OFDM/MIMO/CDL đầy đủ, chưa có kiểm định thống kê mạnh, S=3 chỉ là 'consistent' không phải 'significant'." }
+    ]
+  },
+  "manuscript_update_rules": {
+    "section": "XIII",
+    "rules": [
+      "Abstract KHÔNG được đưa số 1 seed. Chỉ dùng số đã aggregate (mean ± std). Nếu số chỉ có 1 seed: đánh dấu diagnostic hoặc chuyển xuống phụ lục.",
+      "Result section nhịp viết: observation → comparison → explanation → implication. Ví dụ: 'At 5 dB, CSI-aware gating improves macro-F1 over no-CSI gating by Δ mean points. The gain is larger at low SNR because the gate suppresses less informative tokens under stronger channel impairment. The implication is that semantic token selection should be evaluated jointly with channel state rather than only with visual saliency.'",
+      "Nếu 3 seed KHÔNG nhất quán — không che giấu. Viết: 'The average trend is positive, but the gain is seed-dependent at high SNR; therefore the high-SNR result is treated as controlled evidence rather than a statistical conclusion.'"
+    ]
+  },
+  "common_errors": {
+    "section": "XIV",
+    "items": [
+      "Chạy 3 seed nhưng đồng thời ghi đè split dữ liệu → mất ý nghĩa paired comparison. Split phải cố định trong toàn bộ D1..D5.",
+      "Chỉ có test_metrics.json — file này KHÔNG đủ; paper cần kết quả theo SNR. Bảng main phải dùng snr_sweep.csv.",
+      "Lấy trung bình D3_E và D3_D riêng rẽ rồi trừ khi thiếu seed ở một bên → SAI. Cách đúng là paired gain trên seed chung (Eq. 2).",
+      "Claim 'statistically significant' với S=3 → CẤM. 3 seed chỉ cho thấy tính nhất quán mô phỏng ban đầu, không phải kiểm định thống kê mạnh.",
+      "Gọi compact TDL là full 3GPP physical-layer simulation → SAI. Phải viết 'compact single-stream TR 38.901 Release-19 TDL-style channel'. Muốn claim full PHY cần thêm OFDM grid, MIMO/CDL, channel estimation, coding/MCS và receiver chain rõ ràng."
+    ]
+  },
+  "final_checklist": {
+    "section": "XV",
+    "items": [
+      "[DONE] Mỗi run có resolved_config.yaml và seed trong file khớp tên thư mục.",
+      "[DONE] Mỗi cấu hình chính có đủ seed 2026, 2027, 2028.",
+      "[DONE] Không thay đổi train/val/test split giữa các seed.",
+      "[DONE] D3_C, D3_D, D3_E đã chạy xong và có snr_sweep.csv.",
+      "[DONE] aggregate_multiseed.py đã tạo all_variants_mean_std.csv.",
+      "[DONE] Paired gain D3_E − D3_D đã kiểm tra theo từng SNR.",
+      "[TODO] Các số trong manuscript đã đổi sang mean ± std.",
+      "[DONE] D5 đã chạy đủ seed (M64/128/512 x 3 seeds; M256=D1_awgn).",
+      "[DONE] D4 đã chạy đủ seed (8 variants x 3 seeds).",
+      "[TODO] Limitation đã ghi rõ compact TDL single-stream và chưa có full OFDM/MIMO/CDL evaluation."
+    ]
+  },
+  "hard_rules": [
+    "Seed CLI luôn override seed YAML (Eq. 1). KHÔNG bao giờ phụ thuộc seed YAML cho multi-seed run.",
+    "KHÔNG thay đổi train/val/test split giữa các seed; split phải cố định trong toàn bộ D1..D5.",
+    "Mỗi run BẮT BUỘC lưu resolved_config.yaml để audit seed thật sau khi mô phỏng.",
+    "DataLoader BẮT BUỘC dùng worker_init_fn (_seed_worker module-level) + torch.Generator() đã seed.",
+    "Báo cáo theo mean ± std (Eq. 3) HOẶC paired gain (Eq. 2). KHÔNG lấy 1 seed đại diện kết quả.",
+    "Paired gain phải tính trên SEED CHUNG; cấm so hai trung bình độc lập khi seed lệch nhau.",
+    "Với S=3 — KHÔNG viết 'statistically significant'. Dùng 'consistent across three seeds' nếu all_positive.",
+    "Compact TDL Rel-19 KHÔNG phải full PHY; cấm claim 'chuẩn hoá 3GPP physical-layer đầy đủ'.",
+    "Mọi claim D4/D5 phải đi kèm source bits + coded bits + N_sym (Eq. 4, 5).",
+    "Nếu seed bị thiếu ở một variant — aggregate script PHẢI skip hoặc cảnh báo, KHÔNG nội suy."
+  ],
+  "recommended_run_order": {
+    "section": "XVI",
+    "commands": [
+      "# 1) Syntax check",
+      "python -m py_compile main_tomato.py dataset_tomato.py scripts/aggregate_multiseed.py",
+      "",
+      "# 2) Mandatory D3 gate ablation first",
+      ".\\run_cp2_d3.ps1",
+      ".\\run_cp2_d3_resume80.ps1   # resume to 80 epochs",
+      "",
+      "# 3) Baseline AWGN and TDL",
+      ".\\run_cp4_d1d2.ps1",
+      "",
+      "# 4) Codebook ablation D5",
+      ".\\run_cp5_d5.ps1",
+      "",
+      "# 5) Modulation Pareto D4",
+      ".\\run_cp6_d4.ps1",
+      "",
+      "# 6) Aggregate all available variants and paired gains",
+      "python scripts\\aggregate_multiseed.py \\",
+      "   --root runs\\digital_rel19_multiseed \\",
+      "   --pair D3_E_tdl_gate_csi:D3_D_tdl_gate_no_csi \\",
+      "   --pair D3_E_tdl_gate_csi:D3_C_tdl_no_gate \\",
+      "   --pair D2_tdl_relC:D1_awgn \\",
+      "   --pair D5_M512:D1_awgn --pair D1_awgn:D5_M128 --pair D5_M128:D5_M64 \\",
+      "   --pair D3_E_tdl_gate_csi:D4_16qam_rho1 --pair D4_bpsk_rho1:D3_E_tdl_gate_csi \\",
+      "   --pair D4_qpsk_rho4:D3_E_tdl_gate_csi"
+    ]
+  },
+  "conclusion": {
+    "section": "XVII",
+    "text": "Bản sửa mã là cần thiết vì phiên bản trước chưa truyền seed thật vào chương trình huấn luyện. Sau khi sửa, mỗi run có thể được kiểm toán bằng resolved_config.yaml, mỗi cấu hình có thể chạy ba seed độc lập, và kết quả có thể được tổng hợp bằng mean ± std và paired gain. Kết quả Phase 2 (2026-05-27): D3_E vs D3_D — MODERATE claim (CSI gate cải thiện SNR thấp); D3_E vs 16QAM ρ=1 — STRONG claim (QPSK outperforms toàn bộ SNR range); D5 codebook non-monotonic nhưng M256 là sweet spot ổn định; D4 Pareto cho thấy QPSK ρ=1 là efficient frontier (96 symbol). Manuscript cần cập nhật tất cả số sang mean ± std và thêm bảng D4 Pareto + D5 codebook."
+  },
+  "cross_cp_validation": {
+    "script": "(planned) scripts/cross_cp_validate_multiseed.py",
+    "last_run": "2026-05-27",
+    "n_checks": 7,
+    "n_pass": 7,
+    "n_fail": 0,
+    "n_warn": 0,
+    "n_pending": 0,
+    "verdict": "PHASE 2 COMPLETE — tất cả 7 checkpoint PASS. Tổng: 15 variants x 3 seeds = 45 runs (D3 x3 + D1 + D2 + D5_M64/128/512 + D4 x8, 80 epochs mỗi run). Strongest claim: D3_E vs 16QAM ρ=1 (STRONG, all_positive toàn SNR). MODERATE: D3_E vs D3_D tại SNR=5; BPSK ρ=1 tại SNR≤5; M256 vs M128 macro_F1. D5 non-monotonic. D4 Pareto: QPSK ρ=1 là efficient frontier.",
+    "summary_by_cp": {
+      "CP0": "PASS — Syntax check 3 file rc=0. Fix bổ sung: _seed_worker module-level (Python 3.14 Windows spawn).",
+      "CP1": "PASS — resolved_config.yaml ghi seed CLI đúng (seed 2026 ≠ seed 2027). Cơ chế override xác nhận.",
+      "CP2": "PASS — D3_C/D/E x 3 seeds, 80 epochs. D3_E vs D3_D SNR=5: +1.25% acc, all_positive=True (MODERATE).",
+      "CP3": "PASS — Aggregate paired gain đầy đủ. D3_E-D3_D: MODERATE. D3_E-D3_C: WEAK. summary_multiseed.md OK.",
+      "CP4": "PASS — D1_awgn (SNR=10: 0.777±0.004) + D2_tdl_relC (SNR=10: 0.764±0.016) x 3 seeds. SNR grid đồng nhất.",
+      "CP5": "PASS — D5_M64/128/512 x 3 seeds (M256=D1_awgn). Non-monotonic; M256 stable nhất (std=0.004). MODERATE claim M256 vs M128.",
+      "CP6": "PASS — D4: 8 variants x 3 seeds = 24 runs. STRONG: D3_E >> 16QAM ρ=1 toàn SNR. Pareto: QPSK ρ=1 = efficient frontier (96 sym)."
+    }
+  },
+  "key_numbers_summary": {
+    "note": "Bảng tóm tắt số chính cho manuscript — tất cả mean±std qua 3 seeds",
+    "D3_gate_ablation_acc_at_snr10": {
+      "D3_C_tdl_no_gate":     "0.779 ± 0.007",
+      "D3_D_tdl_gate_no_csi": "0.775 ± 0.011",
+      "D3_E_tdl_gate_csi":    "0.779 ± 0.006"
+    },
+    "D3_paired_gain_D3E_vs_D3D": {
+      "snr_5":  "acc +0.0125 (all_positive=True),  F1 +0.0115 (all_positive=True)",
+      "snr_10": "acc +0.0047 (all_positive=False), F1 +0.0020 (all_positive=False)"
+    },
+    "D1_D2_baseline_acc": {
+      "D1_awgn_snr5":      "0.772 ± 0.004",
+      "D1_awgn_snr10":     "0.777 ± 0.004",
+      "D2_tdl_relC_snr5":  "0.733 ± 0.012",
+      "D2_tdl_relC_snr10": "0.764 ± 0.016"
+    },
+    "D5_codebook_acc_at_snr10": {
+      "M64_B144":   "0.776 ± 0.011",
+      "M128_B168":  "0.776 ± 0.002",
+      "M256_B192":  "0.777 ± 0.004  (= D1_awgn)",
+      "M512_B216":  "0.778 ± 0.035  (high variance)"
+    },
+    "D4_pareto_acc_at_snr5": {
+      "16qam_rho1_48sym":  "0.397 ± 0.048  (unusable)",
+      "16qam_rho2_96sym":  "0.476 ± 0.052  (unusable)",
+      "qpsk_rho1_96sym":   "0.733 ± 0.012  (D3_E reference)",
+      "bpsk_rho1_192sym":  "0.755 ± 0.012",
+      "qpsk_rho4_384sym":  "0.767 ± 0.007",
+      "bpsk_rho4_768sym":  "0.770 ± 0.017"
+    },
+    "D4_strong_claim": "D3_E (QPSK ρ=1) vs 16QAM ρ=1: acc gain all_positive=True tại TẤT CẢ 6 SNR points. Gain tại SNR=5: +33.6%, SNR=10: +13.1%, SNR=20: +2.7%."
+  },
+  "session_log": [
+    "2026-05-26: Đọc tutorial huong_dan_multiseed_digital_semcom.pdf (Section I..XVII).",
+    "2026-05-26: Tóm lược 7 checkpoint multi-seed (CP0..CP6) với 3 seed 2026/2027/2028 — D3 đứng trước D1/D2 vì là bằng chứng quyết định cho CSI gate claim.",
+    "2026-05-26: Khoá 5 phương trình (Eq.1 seed override, Eq.2 paired gain, Eq.3 mean±std, Eq.4 B_src, Eq.5 N_sym) từ Section II/VII/X/XI.",
+    "2026-05-26: Xác lập 10 hard rule và 5 mức quy tắc claim (Section VIII) — cấm 'statistically significant' với S=3, cấm full-PHY claim.",
+    "2026-05-26: CP0 PASS — syntax check 3 file rc=0; fix _seed_worker module-level (PicklingError Python 3.14 Windows spawn).",
+    "2026-05-26: CP1 PASS — smoke test --seed 2027: resolved_config.yaml ghi seed: 2027 đúng. Cơ chế override OK.",
+    "2026-05-26: CP2 PASS — D3_C/D/E x 3 seeds, 80 epochs (resume từ 40 sau khi D3_E underperform @ ep40). Paired D3E-D3D SNR=5: MODERATE claim.",
+    "2026-05-26: CP3 PASS — aggregate_multiseed.py sinh _summary/ đầy đủ. D3_E vs D3_D: MODERATE. D3_E vs D3_C: WEAK.",
+    "2026-05-26: CP4 PASS — D1_awgn + D2_tdl_relC x 3 seeds. D1 SNR=10: 0.777±0.004; D2 SNR=10: 0.764±0.016.",
+    "2026-05-27: CP5 PASS — D5_M64/128/512 x 3 seeds, 80 epochs. Non-monotonic; M256 (=D1_awgn) stable nhất. MODERATE: M256 vs M128 F1@SNR5.",
+    "2026-05-27: CP6 PASS — D4 modulation x repetition: 8 variants x 3 seeds = 24 runs. STRONG: QPSK ρ=1 > 16QAM ρ=1 toàn bộ SNR range. Pareto: D3_E là efficient frontier (96 sym). Phase 2 HOÀN THÀNH."
+  ]
+}

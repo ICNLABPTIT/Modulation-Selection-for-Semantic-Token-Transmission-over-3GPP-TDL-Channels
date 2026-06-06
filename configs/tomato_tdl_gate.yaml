@@ -1,0 +1,67 @@
+runtime:
+  seed: 2026
+  device: auto
+  run_dir: runs/tomato_tdl_gate_csi
+  epochs: 50
+  selection_metric: macro_f1
+
+data:
+  root_dir: .
+  train_csv: data/tomato/train.csv
+  val_csv: data/tomato/val.csv
+  test_csv: data/tomato/test.csv
+  image_size: 224
+  batch_size: 32
+  num_workers: 4
+  augment_train: true
+  strict: true
+
+model:
+  type: semcom
+  backbone: resnet18
+  pretrained: false
+  token_dim: 128
+  channel_dim: 32
+  grid_size: 7
+  csi_dim: 4
+  bits_per_token: 4
+  budget_bits: 96
+  decoder_hidden_dim: 256
+  dropout: 0.1
+  gate:
+    enabled: true
+    use_csi: true
+    top_k: 24
+    hidden_dim: 128
+    soft_train: true
+    random_select: false
+  quantizer:
+    enabled: false
+    clip_value: 2.5
+
+channel:
+  type: tdl
+  profile: TDL-A
+  carrier_frequency_ghz: 3.5
+  delay_spread_ns: 100.0
+  sample_period_ns: 25.0
+  doppler_hz: 0.0
+  snr_min_db: 0.0
+  snr_max_db: 20.0
+  normalize_fading_output: true
+  csi_dim: 4
+
+loss:
+  budget_bits: 96
+  lambda_rate: 0.2
+  lambda_sparse: 0.02
+  lambda_rob: 0.0
+
+optimizer:
+  name: adamw
+  lr: 0.0001
+  weight_decay: 0.0001
+  grad_clip_norm: 5.0
+
+eval:
+  snr_points: [-5, 0, 5, 10, 15, 20]
